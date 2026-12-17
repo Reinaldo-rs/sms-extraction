@@ -1,5 +1,7 @@
 # SMS Extraction
 
+[![CI](https://github.com/Reinaldo-rs/sms-extraction/actions/workflows/ci.yml/badge.svg)](https://github.com/Reinaldo-rs/sms-extraction/actions/workflows/ci.yml)
+
 
 Extrai **remetente, data e mensagens** de um print (screenshot) de SMS,
 usando preprocessamento de imagem + OCR em português (Tesseract) + um
