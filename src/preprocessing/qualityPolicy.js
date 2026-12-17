@@ -1,6 +1,4 @@
 import {
-  WEIGHTS,
-  DECISION_THRESHOLDS,
   UPSCALE,
   PRIORITY,
   getProfile,
@@ -411,7 +409,7 @@ class QualityPolicy {
     }
     
     if (decisions.actions.length > 0) {
-      lines.push(`\n💡 Ações recomendadas:`)
+      lines.push('\n💡 Ações recomendadas:')
       decisions.actions.forEach((action, i) => {
         lines.push(`   ${i + 1}. [${action.priority.label.toUpperCase()}] ${action.type}: ${action.reason}`)
       })

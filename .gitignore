@@ -4,6 +4,7 @@ package-lock.json
 
 # Banco de dados
 data/*.db
+data/tess-cache/
 data/*.db-wal
 data/*.db-shm
 

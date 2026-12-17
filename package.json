@@ -1,7 +1,7 @@
 {
   "name": "sms-extraction",
-  "version": "2.0.0",
-  "description": "Sistema avançado de extração automática de dados de screenshots de SMS.",
+  "version": "1.0.0",
+  "description": "Extrai remetente, data e mensagens de screenshots de SMS com preprocessamento de imagem e OCR (Tesseract).",
   "main": "main.js",
   "type": "module",
   "directories": {
@@ -9,13 +9,12 @@
   },
   "scripts": {
     "start": "node main.js",
-    "dev": "nodemon main.js",
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "lint": "eslint src/**/*.js",
-    "lint:fix": "eslint src/**/*.js --fix",
-    "test:preprocessing": "node test-preprocessing.js",
-    "test:ocr": "node test-preprocessing.js"
+    "extract": "node main.js",
+    "test": "node --test tests/processor/smsParser.test.js tests/cli/main.test.js",
+    "test:preprocessing": "node tests/preprocessing/preprocessingSmokeTest.js",
+    "test:ocr": "node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar",
+    "lint": "eslint src main.js tests",
+    "lint:fix": "eslint src main.js tests --fix"
   },
   "repository": {
     "type": "git",
@@ -25,7 +24,8 @@
     "sms",
     "ocr",
     "extraction",
-    "machine-learning"
+    "tesseract",
+    "cli"
   ],
   "author": "Reinaldo-rs",
   "license": "MIT",
@@ -38,16 +38,11 @@
   },
   "homepage": "https://github.com/Reinaldo-rs/sms-extraction#readme",
   "devDependencies": {
-    "eslint": "^9.39.2",
-    "jest": "^30.2.0",
-    "nodemon": "^3.1.11"
+    "eslint": "^9.39.2"
   },
   "dependencies": {
     "better-sqlite3": "^12.6.2",
     "dotenv": "^17.2.3",
-    "file-type": "^21.3.0",
-    "image-size": "^2.0.2",
-    "jimp": "^1.6.0",
     "sharp": "^0.34.5",
     "tesseract.js": "^7.0.0",
     "winston": "^3.19.0"

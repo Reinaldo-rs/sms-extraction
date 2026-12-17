@@ -29,27 +29,27 @@ class ImageEnhancer {
 
     // 1. Redimensionar (se necessário)
     if (qualityAnalysis?.metadata) {
-      pipeline = this.addResize(pipeline, qualityAnalysis.metadata, qualityAnalysis)
+      pipeline = this.addResize(pipeline, qualityAnalysis.metadata)
     }
 
     // 2. Ajustar brilho
-    if (qualityAnalysis?.analysis?.brightness) {
-      pipeline = this.addBrightnessAdjustment(pipeline, qualityAnalysis.analysis.brightness)
+    if (qualityAnalysis?.metrics?.brightness) {
+      pipeline = this.addBrightnessAdjustment(pipeline, qualityAnalysis.metrics.brightness)
     }
 
     // 3. Normalizar contraste
-    if (qualityAnalysis?.analysis?.contrast?.score < 0.7) {
+    if (qualityAnalysis?.metrics?.contrast?.score < 0.7) {
       this.log('  📊 Normalizando contraste...')
       pipeline = pipeline.normalize()
     }
 
     // 4. Aplicar sharpening
-    if (qualityAnalysis?.analysis?.sharpness) {
-      pipeline = this.addSharpen(pipeline, qualityAnalysis.analysis.sharpness)
+    if (qualityAnalysis?.metrics?.sharpness) {
+      pipeline = this.addSharpen(pipeline, qualityAnalysis.metrics.sharpness)
     }
 
     // 5. Reduzir ruído (se muito nítida)
-    if (qualityAnalysis?.analysis?.sharpness?.status === 'sharp') {
+    if (qualityAnalysis?.metrics?.sharpness?.status === 'sharp') {
       this.log('  🔇 Reduzindo ruído...')
       pipeline = pipeline.median(3)
     }
@@ -88,7 +88,7 @@ class ImageEnhancer {
   /**
    * Adiciona redimensionamento ao pipeline
    */
-  addResize(pipeline, metadata, qualityAnalysis) {
+  addResize(pipeline, metadata) {
     const { width, height } = metadata
     const megapixels = (width * height) / 1000000
 
@@ -112,7 +112,7 @@ class ImageEnhancer {
 
     // Normalizar para 1920px altura
     if (height !== 1920 && height > 1000 && height < 3000) {
-      this.log(`  🔍 Normalizando para 1920px altura...`)
+      this.log('  🔍 Normalizando para 1920px altura...')
       return pipeline.resize(null, 1920, {
         kernel: sharp.kernel.lanczos3,
         fit: 'inside'

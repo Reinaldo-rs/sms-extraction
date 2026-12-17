@@ -1,4 +1,5 @@
 import QualityAnalyzer from './qualityAnalyzer.js'
+import QualityPolicy from './qualityPolicy.js'
 import RotationDetector from './rotationDetector.js'
 import ImageEnhancer from './imageEnhancer.js'
 import sharp from 'sharp'
@@ -35,6 +36,7 @@ class Preprocessor {
     
     // Inicializar módulos
     this.qualityAnalyzer = new QualityAnalyzer(this.config.quality)
+    this.qualityPolicy = new QualityPolicy(this.config.qualityPolicy || {})
     this.rotationDetector = new RotationDetector(this.config.rotation, ocrEngine)
     this.imageEnhancer = new ImageEnhancer(this.config.enhancement)
   }
@@ -73,7 +75,15 @@ class Preprocessor {
         this.log('\n📊 ETAPA 1/3: Análise de Qualidade')
         this.log('-'.repeat(60))
         
-        results.quality = await this.qualityAnalyzer.analyze(imageBuffer)
+        const analysis = await this.qualityAnalyzer.analyze(imageBuffer)
+        const decisions = this.qualityPolicy.evaluate(analysis)
+        results.quality = {
+          ...analysis,
+          score: decisions.overallScore,
+          grade: decisions.grade,
+          needsPreprocessing: decisions.needsPreprocessing,
+          suggestions: decisions.actions
+        }
         this.printQualityReport(results.quality)
       }
 
@@ -200,19 +210,20 @@ class Preprocessor {
    * Relatórios formatados
    */
   printQualityReport(quality) {
+    const metrics = quality.metrics || {}
     this.log(`  📊 Score: ${(quality.score * 100).toFixed(1)}% (${quality.grade})`)
-    this.log(`  📏 Resolução: ${quality.analysis.resolution.dimensions} - ${quality.analysis.resolution.status}`)
-    this.log(`  💡 Brilho: ${quality.analysis.brightness.percentage} - ${quality.analysis.brightness.status}`)
-    this.log(`  📊 Contraste: ${quality.analysis.contrast.stdDev} - ${quality.analysis.contrast.status}`)
-    this.log(`  🔪 Nitidez: ${quality.analysis.sharpness.variance} - ${quality.analysis.sharpness.status}`)
-
-    if (quality.suggestions.length > 0) {
-      this.log(`  💡 Sugestões:`)
-      quality.suggestions.forEach(s => {
-        this.log(`     [${s.priority.toUpperCase()}] ${s.action}`)
-      })
+    if (metrics.resolution) {
+      this.log(`  📏 Resolução: ${metrics.resolution.width}x${metrics.resolution.height} - ${metrics.resolution.status}`)
     }
-
+    if (metrics.brightness) {
+      this.log(`  💡 Brilho: ${metrics.brightness.percentage}% - ${metrics.brightness.status}`)
+    }
+    if (metrics.contrast) {
+      this.log(`  📊 Contraste: ${metrics.contrast.stdDev} - ${metrics.contrast.status}`)
+    }
+    if (metrics.sharpness) {
+      this.log(`  🔪 Nitidez: ${metrics.sharpness.variance} - ${metrics.sharpness.status}`)
+    }
     this.log(`  ${quality.needsPreprocessing ? '⚠️' : '✅'} Preprocessamento: ${quality.needsPreprocessing ? 'NECESSÁRIO' : 'OPCIONAL'}`)
   }
 
@@ -272,7 +283,7 @@ class Preprocessor {
    * Cleanup de recursos
    */
   async cleanup() {
-    if (this.rotationDetector) {
+    if (typeof this.rotationDetector?.cleanup === 'function') {
       await this.rotationDetector.cleanup()
     }
   }

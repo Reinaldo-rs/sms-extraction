@@ -3,7 +3,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 
 // Carregar variáveis de ambiente do .env
-loadEnv()
+loadEnv({ quiet: true })
 
 // Para compatibilidade com __dirname em módulos ESM
 const __filename = fileURLToPath(import.meta.url)
@@ -132,7 +132,6 @@ export const validateConfig = () => {
 // Validar ao carregar
 try {
     validateConfig();
-    console.log('✅ Configuração validada com sucesso');
 } catch (error) {
     console.error('❌ Erro na configuração:', error.message);
     process.exit(1);

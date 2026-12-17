@@ -72,7 +72,10 @@ class TesseractEngine {
                     process.stdout.write(`\r   Progresso OCR: ${progress}%`)
                   }
                 }
-              : undefined
+              : () => {},
+            ...(this.config.langPath ? { langPath: this.config.langPath } : {}),
+            ...(this.config.cachePath ? { cachePath: this.config.cachePath } : {}),
+            ...(this.config.gzip !== undefined ? { gzip: this.config.gzip } : {})
           }
         )
 
@@ -212,7 +215,7 @@ class TesseractEngine {
       usedFallback = fallbackWords.length > 0
 
       if (this.config.enableLogs && usedFallback) {
-        this.log(`   ⚠️  Usando fallback (palavras do Tesseract insuficientes)`)
+        this.log('   ⚠️  Usando fallback (palavras do Tesseract insuficientes)')
       }
     }
 

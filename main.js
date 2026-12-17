@@ -1,132 +1,166 @@
-import config from './config.js'
-import logger from './src/utils/logger.js'
-import DatabaseManager from './src/storage/database.js'
+#!/usr/bin/env node
+/**
+ * CLI do sms-extraction (MVP).
+ *
+ * Uso:
+ *   node main.js <imagem> [--sem-salvar] [--verbose]
+ *   npm run extract -- <imagem>
+ *
+ * Roda preprocessamento + OCR (Tesseract, português) + parser de SMS,
+ * salva o resultado no SQLite (data/extractions.db) e imprime o JSON
+ * no stdout. Logs de progresso vão para o stderr apenas com --verbose,
+ * para o stdout continuar sendo JSON puro (dá para redirecionar/pipar).
+ */
 import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
+import { randomUUID } from 'crypto'
+import config from './config.js'
+import Preprocessor from './src/preprocessing/preprocessor.js'
+import TesseractEngine from './src/ocr/tesseractOCR.js'
+import { parseSmsText } from './src/processor/smsParser.js'
+import DatabaseManager from './src/storage/database.js'
 
-// Banner de inicialização
-console.log(`
-╔══════════════════════════════════════════════╗
-║   SMS EXTRACTION SYSTEM v2.0 - Fase 1       ║
-║   Setup Básico (ES Modules)                 ║
-╚══════════════════════════════════════════════╝
-`)
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const VALID_EXTS = ['.png', '.jpg', '.jpeg', '.webp']
 
-async function initialize() {
+function printUsage() {
+  console.error(`Uso: node main.js <imagem> [--sem-salvar] [--verbose]
+
+Extrai remetente, data e mensagens de um print de SMS e imprime o
+resultado em JSON no stdout, salvando também no banco SQLite local.
+
+Argumentos:
+  <imagem>       Caminho do print (.png, .jpg, .jpeg ou .webp, até 10MB)
+  --sem-salvar   Não grava o resultado no banco de dados
+  --verbose      Mostra logs de progresso no stderr
+  --help         Mostra esta ajuda
+
+Exemplo:
+  node main.js tests/images/rotation/03.jpg
+  npm run extract -- ./meu-print.png`)
+}
+
+function fail(message) {
+  console.error(`Erro: ${message}`)
+  process.exit(1)
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  if (args.includes('--help') || args.includes('-h')) {
+    printUsage()
+    return
+  }
+  const verbose = args.includes('--verbose')
+  const save = !args.includes('--sem-salvar')
+  const imageArg = args.find(a => !a.startsWith('--'))
+
+  if (!imageArg) {
+    printUsage()
+    process.exit(2)
+  }
+
+  const imagePath = path.resolve(imageArg)
+  if (!fs.existsSync(imagePath)) {
+    fail(`arquivo não encontrado: ${imageArg}`)
+  }
+  const ext = path.extname(imagePath).toLowerCase()
+  if (!VALID_EXTS.includes(ext)) {
+    fail(`formato inválido: ${ext || '(sem extensão)'}. Aceitos: ${VALID_EXTS.join(', ')}`)
+  }
+
+  const startedAt = Date.now()
+  const log = verbose ? (...a) => console.error(...a) : () => {}
+
+  const engine = new TesseractEngine({
+    enableLogs: verbose,
+    lang: config.ocr.tesseract.lang,
+    // Usa o por.traineddata que já vem no repositório (sem baixar nada)
+    langPath: __dirname,
+    gzip: false,
+    cachePath: path.join(__dirname, 'data', 'tess-cache')
+  })
+  const preprocessor = new Preprocessor(
+    {
+      enableLogs: verbose,
+      rotation: { enableLogs: verbose },
+      enhancement: { enableLogs: verbose }
+    },
+    engine
+  )
+
+  let db = null
   try {
-    logger.info('🚀 Iniciando aplicação...')
-    logger.info(`📝 Ambiente: ${config.env}`)
-    logger.info(`🔌 Porta: ${config.port}`)
-    logger.info(`📦 Usando ES Modules (ESM)`)
+    log('Preprocessando imagem...')
+    const preprocessed = await preprocessor.process(imagePath)
 
-    // 1. Conectar banco de dados
-    logger.info('📊 Conectando ao banco de dados...')
-    const db = new DatabaseManager(config.database.path)
-    db.connect()
-    db.createTables()
+    log('Rodando OCR...')
+    const ocr = await engine.extract(preprocessed.processed.buffer)
 
-    // 2. Testar conexão
-    const testResult = db.test()
-    if (testResult) {
-      logger.success('Banco de dados funcionando!')
-    } else {
-      throw new Error('Teste de conexão falhou')
-    }
+    log('Interpretando texto...')
+    const parsed = parseSmsText(ocr.fullText)
+    const processingTime = Date.now() - startedAt
 
-    // 3. Verificar estrutura de pastas
-    logger.info('📁 Verificando estrutura de pastas...')
-    const requiredDirs = [
-      './uploads',
-      './logs',
-      './data',
-      './data/models',
-      './data/training'
-    ]
-
-    requiredDirs.forEach(dir => {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true })
-        logger.success(`Pasta criada: ${dir}`)
-      } else {
-        logger.info(`Pasta OK: ${dir}`)
-      }
-    })
-
-    // 4. Testar CRUD (opcional - apenas para validar)
-    logger.info('🧪 Testando operações CRUD...')
-    
-    // Inserir extração de teste
-    const testExtraction = {
-      id: 'test_' + Date.now(),
-      filename: 'test.png',
-      sender: 'TestSender',
-      date: '01-01-2025',
-      messages: [
-        { hora: '10:00', corpo: 'Teste', data: '01-01-2025' }
-      ],
-      confidence: {
-        overall: 95,
-        date: 92,
-        sender: 95,
-        messages: 96
+    const result = {
+      id: randomUUID(),
+      arquivo: path.basename(imagePath),
+      remetente: parsed.sender,
+      data: parsed.date,
+      mensagens: parsed.messages,
+      confianca: {
+        geral: parsed.confidence.overall,
+        remetente: parsed.confidence.sender,
+        data: parsed.confidence.date,
+        mensagens: parsed.confidence.messages,
+        ocr: Math.round(ocr.confidence * 100) / 100
       },
-      processingTime: 2500,
-      status: 'processed'
+      avisos: parsed.warnings,
+      ocr: {
+        texto: ocr.fullText.trim(),
+        palavras: ocr.wordCount
+      },
+      preprocessamento: {
+        qualidade: preprocessed.quality
+          ? { score: preprocessed.quality.score, grade: preprocessed.quality.grade }
+          : null,
+        rotacao: preprocessed.rotation
+          ? { angulo: preprocessed.rotation.angle, metodo: preprocessed.rotation.method, aplicada: Boolean(preprocessed.rotation.needsRotation) }
+          : null
+      },
+      tempoProcessamentoMs: processingTime,
+      salvoNoBanco: false
     }
 
-    db.insertExtraction(testExtraction)
-    
-    // Buscar
-    const retrieved = db.getExtraction(testExtraction.id)
-    console.log('  📄 Extração recuperada:', retrieved ? '✓' : '✗')
+    if (save) {
+      db = new DatabaseManager(config.database.path, { quiet: !verbose })
+      db.createTables()
+      db.insertExtraction({
+        id: result.id,
+        filename: result.arquivo,
+        sender: result.remetente,
+        date: result.data,
+        messages: result.mensagens.map(m => ({ hora: m.hora, corpo: m.corpo, data: result.data })),
+        confidence: {
+          overall: result.confianca.geral,
+          date: result.confianca.data,
+          sender: result.confianca.remetente,
+          messages: result.confianca.mensagens
+        },
+        processingTime,
+        status: result.mensagens.length > 0 ? 'processed' : 'review'
+      })
+      result.salvoNoBanco = true
+    }
 
-    // Listar
-    const list = db.listExtractions({ limit: 5 })
-    console.log('  📋 Total encontrado:', list.length)
-
-    // Estatísticas
-    const stats = db.getStats()
-    console.log('  📊 Estatísticas:', stats)
-
-    // Limpar teste
-    db.deleteExtraction(testExtraction.id)
-    console.log('  🗑️  Teste limpo')
-
-    // 5. Testar config helpers
-    logger.info('🔧 Testando helpers de configuração...')
-    console.log('  - Database path:', config.database.path)
-    console.log('  - isDevelopment:', config.isDevelopment)
-    console.log('  - Upload max size:', config.uploads.maxSize, 'bytes')
-
-    // 6. Resumo
-    console.log(`
-╔══════════════════════════════════════════════╗
-║        ✅ SETUP ESM CONCLUÍDO!               ║
-╠══════════════════════════════════════════════╣
-║  Banco de Dados: ✓ Conectado                ║
-║  Tabelas:        ✓ Criadas                  ║
-║  Triggers:       ✓ Configurados             ║
-║  CRUD:           ✓ Testado                  ║
-║  Pastas:         ✓ Criadas                  ║
-║  Logger:         ✓ Funcionando              ║
-║  Config:         ✓ Carregada (ESM)          ║
-║  Validação:      ✓ Passou                   ║
-╠══════════════════════════════════════════════╣
-║  Próximos passos:                           ║
-║  • Implementar preprocessamento             ║
-║  • Configurar OCR                           ║
-║  • Criar testes unitários                   ║
-╚══════════════════════════════════════════════╝
-    `)
-
-    // Fechar banco
-    db.close()
-
+    console.log(JSON.stringify(result, null, 2))
   } catch (error) {
-    logger.fail('Erro na inicialização', { error: error.message })
-    console.error(error)
-    process.exit(1)
+    fail(error.message)
+  } finally {
+    if (db) db.close()
+    await engine.cleanup().catch(() => {})
+    await preprocessor.cleanup().catch(() => {})
   }
 }
 
-// Executar
-initialize()
+main()

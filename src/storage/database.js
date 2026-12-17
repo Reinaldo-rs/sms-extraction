@@ -3,8 +3,10 @@ import path from 'path'
 import fs from 'fs'
 
 class DatabaseManager {
-    constructor(dbPath = './data/extractions.db') {
+    constructor(dbPath = './data/extractions.db', options = {}) {
         this.dbPath = dbPath
+        this.quiet = options.quiet ?? false
+        this.log = this.quiet ? () => {} : console.log
         this.db = null
 
         // Garante que o diretório existe antes de criar o banco de dados
@@ -28,7 +30,7 @@ class DatabaseManager {
             this.db.pragma('cache_size = -64000') // 64MB cache
             this.db.pragma('temp_store = MEMORY')
 
-            console.log('✅ Banco de dados conectado:', this.dbPath)
+            this.log('✅ Banco de dados conectado:', this.dbPath)
 
             return this.db
         } catch (error) {
@@ -79,7 +81,7 @@ class DatabaseManager {
                 END;
             `)
 
-            console.log('✅ Tabelas criadas com sucesso')
+            this.log('✅ Tabelas criadas com sucesso')
         } catch (error) {
             console.error('❌ Erro ao criar tabelas:', error.message)
             throw error
@@ -91,7 +93,7 @@ class DatabaseManager {
             if (this.db) {
                 this.db.close()
                 this.db = null
-                console.log('✅ Banco de dados fechado')
+                this.log('✅ Banco de dados fechado')
             }
         } catch (error) {
             console.error('❌ Erro ao fechar banco de dados:', error.message)
@@ -104,7 +106,7 @@ class DatabaseManager {
         try {
             const db = this.connect()
             const result = db.prepare('SELECT 1 as test').get()
-            console.log('✅ Teste de conexão:', result)
+            this.log('✅ Teste de conexão:', result)
             return result.test === 1
         } catch (error) {
             console.error('❌ Erro no teste de conexão:', error.message)
@@ -143,7 +145,7 @@ class DatabaseManager {
                 extraction.status || 'processed'
             )
 
-            console.log('✅ Extração inserida:', extraction.id)
+            this.log('✅ Extração inserida:', extraction.id)
             return info.changes > 0
         } catch (error) {
             console.error('❌ Erro ao inserir extração:', error.message)
@@ -222,7 +224,7 @@ class DatabaseManager {
             const stmt = db.prepare('UPDATE extractions SET status = ? WHERE id = ?')
             const info = stmt.run(newStatus, id)
 
-            console.log(`✅ Status atualizado: ${id} → ${newStatus}`)
+            this.log(`✅ Status atualizado: ${id} → ${newStatus}`)
             return info.changes > 0
         } catch (error) {
             console.error('❌ Erro ao atualizar status:', error.message)
@@ -239,7 +241,7 @@ class DatabaseManager {
             const stmt = db.prepare('DELETE FROM extractions WHERE id = ?')
             const info = stmt.run(id)
 
-            console.log('✅ Extração deletada:', id)
+            this.log('✅ Extração deletada:', id)
             return info.changes > 0
         } catch (error) {
             console.error('❌ Erro ao deletar extração:', error.message)

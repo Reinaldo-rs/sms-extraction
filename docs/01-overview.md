@@ -7,6 +7,12 @@
 
 ---
 
+> **Nota (2026-12-17):** esta documentação é o planejamento original do
+> projeto e descreve ideias não implementadas (machine learning, API
+> REST, serviços Python). O MVP atual é o CLI descrito no
+> [README](../README.md).
+
+
 ## 📑 Índice da Documentação
 
 1. **[01-overview.md](01-overview.md)** ← Você está aqui

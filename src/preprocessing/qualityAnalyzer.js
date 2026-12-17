@@ -41,7 +41,7 @@ class QualityAnalyzer {
       const metadata = await image.metadata()
       const stats = await image.stats()
 
-      this.log(`\n📊 Analisando qualidade...`)
+      this.log('\n📊 Analisando qualidade...')
       this.log(`   Dimensões: ${metadata.width}x${metadata.height}`)
 
       // Análises individuais (todas independentes)
