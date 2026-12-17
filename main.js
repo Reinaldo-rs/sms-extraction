@@ -19,6 +19,7 @@ import config from './config.js'
 import Preprocessor from './src/preprocessing/preprocessor.js'
 import TesseractEngine from './src/ocr/tesseractOCR.js'
 import { parseSmsText } from './src/processor/smsParser.js'
+import { getFileReferenceDate } from './src/processor/fileDate.js'
 import DatabaseManager from './src/storage/database.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -29,6 +30,8 @@ function printUsage() {
 
 Extrai remetente, data e mensagens de um print de SMS e imprime o
 resultado em JSON no stdout, salvando também no banco SQLite local.
+Se o print mostra só o dia da semana, a data é estimada a partir da
+data do arquivo (EXIF ou modificação) e marcada como dataEstimada.
 
 Argumentos:
   <imagem>       Caminho do print (.png, .jpg, .jpeg ou .webp, até 10MB)
@@ -99,7 +102,10 @@ async function main() {
     const ocr = await engine.extract(preprocessed.processed.buffer)
 
     log('Interpretando texto...')
-    const parsed = parseSmsText(ocr.fullText)
+    const reference = getFileReferenceDate(imagePath)
+    const parsed = parseSmsText(ocr.fullText, {
+      referenceDate: reference ? reference.date : null
+    })
     const processingTime = Date.now() - startedAt
 
     const result = {
@@ -107,6 +113,7 @@ async function main() {
       arquivo: path.basename(imagePath),
       remetente: parsed.sender,
       data: parsed.date,
+      dataEstimada: parsed.dateEstimated,
       mensagens: parsed.messages,
       confianca: {
         geral: parsed.confidence.overall,

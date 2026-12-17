@@ -47,6 +47,7 @@ Saída real de `node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar
   "arquivo": "00-R180Exif.jpeg",
   "remetente": "Claro",
   "data": "19/01",
+  "dataEstimada": false,
   "mensagens": [
     {
       "hora": "09:07",
@@ -54,7 +55,7 @@ Saída real de `node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar
     },
     {
       "hora": "13:27",
-      "corpo": "Assista videos, acumule moedas e troque por internet gratis sem precisar baixar nada com o Prezao sm FreeWeb https://prezaofree PO) .page.link/5S4650 Yy"
+      "corpo": "Assista videos, acumule moedas e troque por internet gratis sem precisar baixar nada com o Prezao sm FreeWeb https://prezaofree PO) .page.link/5S4650"
     }
   ],
   "confianca": {
@@ -76,9 +77,23 @@ Saída real de `node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar
 
 Repare que o corpo das mensagens carrega o ruído do OCR do jeito que ele
 veio (`sm Mes`, `céfvO`): o projeto não inventa nem "corrige" o texto.
-Quando remetente ou data não são identificados, eles voltam `null`, com
-confiança 0 e um aviso explicando — nunca um valor chutado. Data sem ano
-no print (como `19/01` acima) continua sem ano.
+Linhas de interface da tela (campo "Enviar mensagem", ícones lidos como
+símbolos) são removidas do corpo, sem comer texto real. Quando remetente
+ou data não são identificados, eles voltam `null`, com confiança 0 e um
+aviso explicando — nunca um valor chutado. Linha de lixo de OCR da barra
+de status (ex.: `SER ADO E EXT`) é rejeitada como remetente; shortcode
+numérico no cabeçalho (ex.: `522`) é reconhecido mesmo quando o ícone ao
+lado cola um dígito espúrio na frente (`1522` vira `522`, com aviso).
+Data sem ano no print (como `19/01` acima) continua sem ano.
+
+**Data estimada pelo dia da semana:** quando o print mostra só o dia da
+semana (`segunda-feira • 16:34`), a data é estimada a partir da data do
+arquivo do print — EXIF `DateTimeOriginal` se existir, senão a data de
+modificação do arquivo. Vale a ocorrência mais recente daquele dia da
+semana na data do arquivo ou antes dela. O resultado marca
+`"dataEstimada": true`, a confiança da data é menor (0,45) e um aviso
+explica a regra e a data de referência usada. `Hoje`/`ontem` seguem a
+mesma lógica. Sem data de referência, a data continua `null`.
 
 ## Como funciona
 
@@ -92,7 +107,8 @@ print ──► preprocessamento ──► OCR (Tesseract, por) ──► parser
 | :--- | :--- | :--- |
 | Preprocessamento | `src/preprocessing/` | Analisa qualidade (`qualityAnalyzer` + `qualityPolicy`), detecta rotação (EXIF e OCR em múltiplos ângulos) e melhora a imagem com Sharp |
 | OCR | `src/ocr/tesseractOCR.js` | Tesseract.js com cache, timeout e filtragem de palavras |
-| Parser | `src/processor/smsParser.js` | Extrai remetente/data/mensagens do texto com heurísticas documentadas no próprio arquivo |
+| Parser | `src/processor/smsParser.js` | Extrai remetente/data/mensagens do texto com heurísticas documentadas no próprio arquivo (validação do remetente, data estimada pelo dia da semana, limpeza de interface) |
+| Data do arquivo | `src/processor/fileDate.js` | Data de referência do print (EXIF ou modificação do arquivo) para estimar a data pelo dia da semana |
 | Banco | `src/storage/database.js` | SQLite (`data/extractions.db`) com CRUD das extrações |
 | CLI | `main.js` | Liga tudo: valida a imagem, roda o pipeline, imprime JSON |
 
@@ -122,7 +138,7 @@ sms-extraction/
 ## Testes
 
 ```bash
-npm test                    # parser + CLI (11 testes)
+npm test                    # parser + data do arquivo + CLI (26 testes)
 npm run lint                # ESLint
 npm run test:preprocessing  # smoke test visual de preprocessamento + OCR
 npm run test:ocr            # roda o CLI na imagem de exemplo

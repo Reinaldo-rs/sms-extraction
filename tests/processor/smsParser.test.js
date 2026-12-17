@@ -99,3 +99,142 @@ describe('parseSmsText', () => {
     assert.equal(result.confidence.overall, 0)
   })
 })
+
+describe('correções do print 01-R90NoExif (remetente 522, segunda-feira)', () => {
+  const ocr01 = [
+    'SER ADO E EXT',
+    'E 1522                    N à :',
+    'por SMS! Apenas',
+    'RS1,99/semana.',
+    'segunda-feira + 16:34',
+    'NOVO RECADO!',
+    'Alguem deixou uma',
+    'mensagem para voce.',
+    'Para resgatar, ligue',
+    '*555 ou responda',
+    'PREMIUMPRE e',
+    'receba seus recados',
+    'por SMS! Apenas                 |',
+    'RS1,99/semana.',
+    'Yv',
+    '& E Enviarm..   e.>y+'
+  ].join('\n')
+
+  it('reconhece shortcode 522 removendo o dígito espúrio do ícone', () => {
+    const result = parseSmsText(ocr01, { referenceDate: '2026-12-17' })
+    assert.equal(result.sender, '522')
+    assert.equal(result.confidence.sender, 0.7)
+  })
+
+  it('estima a data pelo dia da semana a partir da data do arquivo', () => {
+    // 2026-12-17 é quinta-feira; a segunda-feira mais recente é 2026-12-14
+    const result = parseSmsText(ocr01, { referenceDate: '2026-12-17' })
+    assert.equal(result.date, '2026-12-14')
+    assert.equal(result.dateEstimated, true)
+    assert.equal(result.confidence.date, 0.45)
+    assert.ok(result.warnings.some(w => w.includes('Data estimada pelo dia da semana')))
+  })
+
+  it('limpa o lixo de interface do corpo sem comer o preço', () => {
+    const result = parseSmsText(ocr01, { referenceDate: '2026-12-17' })
+    assert.equal(result.messages.length, 1)
+    assert.equal(result.messages[0].hora, '16:34')
+    assert.equal(
+      result.messages[0].corpo,
+      'NOVO RECADO! Alguem deixou uma mensagem para voce. Para resgatar, ligue ' +
+      '*555 ou responda PREMIUMPRE e receba seus recados por SMS! Apenas RS1,99/semana.'
+    )
+  })
+
+  it('shortcode limpo na linha é mantido como está', () => {
+    const result = parseSmsText([
+      '1522',
+      'segunda-feira • 16:34',
+      'Você tem um novo recado.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(result.sender, '1522')
+    assert.equal(result.confidence.sender, 0.8)
+  })
+
+  it('rejeita linha de lixo de OCR como remetente', () => {
+    const result = parseSmsText([
+      'SER ADO E EXT',
+      'segunda-feira • 16:34',
+      'Você tem um novo recado.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(result.sender, null)
+    assert.equal(result.confidence.sender, 0)
+    assert.ok(result.warnings.some(w => w.includes('Remetente não identificado')))
+  })
+
+  it('rejeita remetente explícito que é lixo de OCR', () => {
+    const result = parseSmsText([
+      'De: SER ADO E EXT',
+      'segunda-feira • 16:34',
+      'Você tem um novo recado.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(result.sender, null)
+    assert.equal(result.confidence.sender, 0)
+  })
+
+  it('cabeçalho truncado (52) não vira shortcode inventado', () => {
+    const result = parseSmsText([
+      '3|ISÇVv “A AMI03s',
+      '<€ 52                    NtN A :',
+      'por SMS! Apenas',
+      'RS1,99/semana.',
+      'segunda-feira + 16:34',
+      'NOVO RECADO! Alguem deixou uma mensagem para voce.',
+      'por SMS! Apenas RS1,99/semana.',
+      'Y',
+      'PO E Enviarm..   OE'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(result.sender, null)
+    assert.equal(result.messages.length, 1)
+    assert.equal(result.messages[0].hora, '16:34')
+  })
+
+  it('dia da semana igual ao da referência estima o próprio dia', () => {
+    // 2026-12-14 é segunda-feira
+    const result = parseSmsText(ocr01, { referenceDate: '2026-12-14' })
+    assert.equal(result.date, '2026-12-14')
+    assert.equal(result.dateEstimated, true)
+  })
+
+  it('sem data de referência, dia da semana sozinho continua null honesto', () => {
+    const result = parseSmsText(ocr01)
+    assert.equal(result.date, null)
+    assert.equal(result.dateEstimated, false)
+    assert.equal(result.confidence.date, 0)
+    assert.ok(result.warnings.some(w => w.includes('só o dia da semana')))
+  })
+
+  it('hoje/ontem com data de referência viram data estimada marcada', () => {
+    const hoje = parseSmsText([
+      'Banco Exemplo',
+      'Hoje • 16:30',
+      'Seu código de verificação é 123456.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(hoje.date, '2026-12-17')
+    assert.equal(hoje.dateEstimated, true)
+
+    const ontem = parseSmsText([
+      'Banco Exemplo',
+      'Ontem • 16:30',
+      'Seu código de verificação é 123456.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(ontem.date, '2026-12-16')
+    assert.equal(ontem.dateEstimated, true)
+  })
+
+  it('data explícita não é marcada como estimada', () => {
+    const result = parseSmsText([
+      'Claro',
+      'segunda-feira, 19 de jan • 09:07',
+      'No Claro controle, voce tem 20GB.'
+    ].join('\n'), { referenceDate: '2026-12-17' })
+    assert.equal(result.date, '19/01')
+    assert.equal(result.dateEstimated, false)
+    assert.equal(result.sender, 'Claro')
+  })
+})
