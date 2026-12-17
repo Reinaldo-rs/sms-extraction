@@ -3,44 +3,49 @@
  * CLI do sms-extraction (MVP).
  *
  * Uso:
- *   node main.js <imagem> [--sem-salvar] [--verbose]
- *   npm run extract -- <imagem>
+ *   node main.js <imagem> [--saida <pasta>] [--sem-salvar] [--verbose]
+ *   node main.js <pasta>  [--saida <pasta>] [--sem-salvar] [--verbose]
+ *   npm run extract -- <imagem-ou-pasta>
  *
- * Roda preprocessamento + OCR (Tesseract, português) + parser de SMS,
- * salva o resultado no SQLite (data/extractions.db) e imprime o JSON
- * no stdout. Logs de progresso vão para o stderr apenas com --verbose,
- * para o stdout continuar sendo JSON puro (dá para redirecionar/pipar).
+ * Arquivo único: roda preprocessamento + OCR (Tesseract, português) +
+ * parser + validação, salva no SQLite e imprime o JSON no stdout.
+ * Pasta (lote): processa todos os prints .jpg/.jpeg/.png da pasta, sem
+ * parar no primeiro erro, e imprime um resumo JSON de sucessos/falhas.
+ * Com --saida, grava um JSON por print com nome padronizado
+ * (YYYY-MM-DD_Remetente_Nmsgs.json). Logs só no stderr com --verbose,
+ * para o stdout continuar sendo JSON puro.
  */
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
-import { randomUUID } from 'crypto'
-import config from './config.js'
-import Preprocessor from './src/preprocessing/preprocessor.js'
-import TesseractEngine from './src/ocr/tesseractOCR.js'
-import { parseSmsText } from './src/processor/smsParser.js'
-import { getFileReferenceDate } from './src/processor/fileDate.js'
-import DatabaseManager from './src/storage/database.js'
+import { createExtractor, listBatchImages } from './src/processor/extractImage.js'
+import { standardizedFileName, uniqueFileName } from './src/processor/outputName.js'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const VALID_EXTS = ['.png', '.jpg', '.jpeg', '.webp']
 
 function printUsage() {
-  console.error(`Uso: node main.js <imagem> [--sem-salvar] [--verbose]
+  console.error(`Uso: node main.js <imagem-ou-pasta> [--saida <pasta>] [--sem-salvar] [--verbose]
 
-Extrai remetente, data e mensagens de um print de SMS e imprime o
+Extrai remetente, data e mensagens de print(s) de SMS e imprime o
 resultado em JSON no stdout, salvando também no banco SQLite local.
 Se o print mostra só o dia da semana, a data é estimada a partir da
 data do arquivo (EXIF ou modificação) e marcada como dataEstimada.
+Extração com problema de validação ou confiança geral abaixo de 0,6
+fica com status "review" (revisão humana); senão, "processed".
 
 Argumentos:
-  <imagem>       Caminho do print (.png, .jpg, .jpeg ou .webp, até 10MB)
+  <imagem>       Print único (.png, .jpg, .jpeg ou .webp, até 10MB)
+  <pasta>        Lote: processa os prints .jpg/.jpeg/.png da pasta,
+                 sem parar no primeiro erro, e resume sucessos/falhas
+  --saida <pasta> Grava um JSON por print nessa pasta, com nome
+                 padronizado YYYY-MM-DD_Remetente_Nmsgs.json
+                 (sem data/remetente, o nome diz isso: sem-data_522_1msg.json)
   --sem-salvar   Não grava o resultado no banco de dados
   --verbose      Mostra logs de progresso no stderr
   --help         Mostra esta ajuda
 
-Exemplo:
+Exemplos:
   node main.js tests/images/rotation/03.jpg
+  node main.js tests/images/rotation --saida ./saida
   npm run extract -- ./meu-print.png`)
 }
 
@@ -49,124 +54,118 @@ function fail(message) {
   process.exit(1)
 }
 
-async function main() {
-  const args = process.argv.slice(2)
-  if (args.includes('--help') || args.includes('-h')) {
-    printUsage()
-    return
+function parseArgs(args) {
+  const options = { verbose: false, save: true, saida: null, target: null }
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg === '--help' || arg === '-h') options.help = true
+    else if (arg === '--verbose') options.verbose = true
+    else if (arg === '--sem-salvar') options.save = false
+    else if (arg === '--saida') {
+      if (!args[i + 1] || args[i + 1].startsWith('--')) fail('--saida precisa do caminho da pasta de saída')
+      options.saida = args[i + 1]
+      i += 1
+    } else if (arg.startsWith('--')) {
+      fail(`opção desconhecida: ${arg}`)
+    } else if (!options.target) {
+      options.target = arg
+    } else {
+      fail(`argumento inesperado: ${arg}`)
+    }
   }
-  const verbose = args.includes('--verbose')
-  const save = !args.includes('--sem-salvar')
-  const imageArg = args.find(a => !a.startsWith('--'))
+  return options
+}
 
-  if (!imageArg) {
-    printUsage()
-    process.exit(2)
-  }
+function writeOutputJson(saidaDir, result, usedNames) {
+  fs.mkdirSync(saidaDir, { recursive: true })
+  const name = uniqueFileName(standardizedFileName(result), usedNames)
+  const filePath = path.join(saidaDir, name)
+  fs.writeFileSync(filePath, `${JSON.stringify(result, null, 2)}\n`)
+  return filePath
+}
 
-  const imagePath = path.resolve(imageArg)
-  if (!fs.existsSync(imagePath)) {
-    fail(`arquivo não encontrado: ${imageArg}`)
-  }
+async function runSingle(extractor, imagePath, options) {
   const ext = path.extname(imagePath).toLowerCase()
   if (!VALID_EXTS.includes(ext)) {
     fail(`formato inválido: ${ext || '(sem extensão)'}. Aceitos: ${VALID_EXTS.join(', ')}`)
   }
+  const result = await extractor.extract(imagePath, { save: options.save })
+  if (options.saida) {
+    result.arquivoSaida = writeOutputJson(path.resolve(options.saida), result, new Set())
+  }
+  console.log(JSON.stringify(result, null, 2))
+}
 
-  const startedAt = Date.now()
-  const log = verbose ? (...a) => console.error(...a) : () => {}
+async function runBatch(extractor, dirPath, options) {
+  const images = listBatchImages(dirPath)
+  if (images.length === 0) {
+    fail(`nenhum print (.jpg, .jpeg ou .png) encontrado na pasta: ${options.target}`)
+  }
+  const saidaDir = options.saida ? path.resolve(options.saida) : null
+  const usedNames = new Set()
+  const resultados = []
 
-  const engine = new TesseractEngine({
-    enableLogs: verbose,
-    lang: config.ocr.tesseract.lang,
-    // Usa o por.traineddata que já vem no repositório (sem baixar nada)
-    langPath: __dirname,
-    gzip: false,
-    cachePath: path.join(__dirname, 'data', 'tess-cache')
-  })
-  const preprocessor = new Preprocessor(
-    {
-      enableLogs: verbose,
-      rotation: { enableLogs: verbose },
-      enhancement: { enableLogs: verbose }
-    },
-    engine
-  )
+  for (const imagePath of images) {
+    const arquivo = path.basename(imagePath)
+    try {
+      const result = await extractor.extract(imagePath, { save: options.save })
+      const entry = {
+        arquivo,
+        ok: true,
+        remetente: result.remetente,
+        data: result.data,
+        dataEstimada: result.dataEstimada,
+        mensagens: result.mensagens.length,
+        status: result.status,
+        confiancaGeral: result.confianca.geral
+      }
+      if (saidaDir) entry.saida = writeOutputJson(saidaDir, result, usedNames)
+      resultados.push(entry)
+    } catch (error) {
+      resultados.push({ arquivo, ok: false, erro: error.message })
+    }
+  }
 
-  let db = null
+  const sucessos = resultados.filter(r => r.ok).length
+  const summary = {
+    modo: 'lote',
+    pasta: dirPath,
+    total: resultados.length,
+    sucessos,
+    falhas: resultados.length - sucessos,
+    resultados
+  }
+  console.log(JSON.stringify(summary, null, 2))
+  if (summary.falhas > 0) process.exitCode = 1
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2))
+  if (options.help) {
+    printUsage()
+    return
+  }
+  if (!options.target) {
+    printUsage()
+    process.exit(2)
+  }
+
+  const targetPath = path.resolve(options.target)
+  if (!fs.existsSync(targetPath)) {
+    fail(`arquivo não encontrado: ${options.target}`)
+  }
+
+  const extractor = createExtractor({ verbose: options.verbose })
   try {
-    log('Preprocessando imagem...')
-    const preprocessed = await preprocessor.process(imagePath)
-
-    log('Rodando OCR...')
-    const ocr = await engine.extract(preprocessed.processed.buffer)
-
-    log('Interpretando texto...')
-    const reference = getFileReferenceDate(imagePath)
-    const parsed = parseSmsText(ocr.fullText, {
-      referenceDate: reference ? reference.date : null
-    })
-    const processingTime = Date.now() - startedAt
-
-    const result = {
-      id: randomUUID(),
-      arquivo: path.basename(imagePath),
-      remetente: parsed.sender,
-      data: parsed.date,
-      dataEstimada: parsed.dateEstimated,
-      mensagens: parsed.messages,
-      confianca: {
-        geral: parsed.confidence.overall,
-        remetente: parsed.confidence.sender,
-        data: parsed.confidence.date,
-        mensagens: parsed.confidence.messages,
-        ocr: Math.round(ocr.confidence * 100) / 100
-      },
-      avisos: parsed.warnings,
-      ocr: {
-        texto: ocr.fullText.trim(),
-        palavras: ocr.wordCount
-      },
-      preprocessamento: {
-        qualidade: preprocessed.quality
-          ? { score: preprocessed.quality.score, grade: preprocessed.quality.grade }
-          : null,
-        rotacao: preprocessed.rotation
-          ? { angulo: preprocessed.rotation.angle, metodo: preprocessed.rotation.method, aplicada: Boolean(preprocessed.rotation.needsRotation) }
-          : null
-      },
-      tempoProcessamentoMs: processingTime,
-      salvoNoBanco: false
+    if (fs.statSync(targetPath).isDirectory()) {
+      await runBatch(extractor, targetPath, options)
+    } else {
+      await runSingle(extractor, targetPath, options)
     }
-
-    if (save) {
-      db = new DatabaseManager(config.database.path, { quiet: !verbose })
-      db.createTables()
-      db.insertExtraction({
-        id: result.id,
-        filename: result.arquivo,
-        sender: result.remetente,
-        date: result.data,
-        messages: result.mensagens.map(m => ({ hora: m.hora, corpo: m.corpo, data: result.data })),
-        confidence: {
-          overall: result.confianca.geral,
-          date: result.confianca.data,
-          sender: result.confianca.remetente,
-          messages: result.confianca.mensagens
-        },
-        processingTime,
-        status: result.mensagens.length > 0 ? 'processed' : 'review'
-      })
-      result.salvoNoBanco = true
-    }
-
-    console.log(JSON.stringify(result, null, 2))
   } catch (error) {
     fail(error.message)
   } finally {
-    if (db) db.close()
-    await engine.cleanup().catch(() => {})
-    await preprocessor.cleanup().catch(() => {})
+    await extractor.cleanup()
   }
 }
 

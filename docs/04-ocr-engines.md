@@ -1,5 +1,11 @@
 # 04 - OCR Engines (Integração)
 
+> **Nota de roadmap (2026-12-17):** este documento é do planejamento
+> original do projeto (2025) e descreve também ideias **não implementadas**
+> (machine learning, API REST, microserviços Python, multi-OCR etc.).
+> O que está entregue no MVP é o que o [README](../README.md) e o código
+> mostram; o restante é roadmap, não funcionalidade atual.
+
 > **Navegação:** [← Pipeline Flow](03-pipeline-flow.md) | [ML Training →](05-ml-training.md)
 
 ---

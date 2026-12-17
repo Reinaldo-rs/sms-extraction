@@ -1,5 +1,4 @@
 import QualityAnalyzer from '../src/preprocessing/qualityAnalyzer.js'
-import QualityPolicy from '../src/preprocessing/qualityPolicy.js'
 import fs from 'fs'
 import path from 'path'
 
@@ -246,12 +245,12 @@ class ThresholdCalibrator {
     const avgOCR = this.results.reduce((sum, r) => sum + r.ocrConfidence, 0) / this.results.length
     const goodOCR = this.results.filter(r => r.ocrConfidence >= this.config.targetOCRConfidence).length
     
-    console.log(`\n📈 Estatísticas:`)
+    console.log('\n📈 Estatísticas:')
     console.log(`  OCR médio: ${(avgOCR * 100).toFixed(1)}%`)
     console.log(`  OCR ≥ ${(this.config.targetOCRConfidence * 100).toFixed(1)}%: ${goodOCR}/${this.results.length} (${(goodOCR / this.results.length * 100).toFixed(1)}%)`)
     
     // Correlações
-    console.log(`\n📊 Correlações com OCR Confidence:`)
+    console.log('\n📊 Correlações com OCR Confidence:')
     const metrics = ['textReadability', 'sharpness', 'contrast', 'brightness', 'resolution']
     
     const correlations = metrics.map(m => this.calculateCorrelation(m))
@@ -262,7 +261,7 @@ class ThresholdCalibrator {
     })
     
     // Thresholds ótimos
-    console.log(`\n🎯 Thresholds Ótimos:`)
+    console.log('\n🎯 Thresholds Ótimos:')
     
     const optimalThresholds = {}
     
@@ -275,13 +274,13 @@ class ThresholdCalibrator {
       console.log(`    Precision: ${(result.performance.precision * 100).toFixed(1)}%`)
       console.log(`    Recall: ${(result.performance.recall * 100).toFixed(1)}%`)
       console.log(`    F1 Score: ${(result.performance.f1 * 100).toFixed(1)}%`)
-      console.log(`    Confusion Matrix:`)
+      console.log('    Confusion Matrix:')
       console.log(`      TP: ${result.confusionMatrix.truePositive}, FP: ${result.confusionMatrix.falsePositive}`)
       console.log(`      TN: ${result.confusionMatrix.trueNegative}, FN: ${result.confusionMatrix.falseNegative}`)
     }
     
     // Gerar código de constantes
-    console.log(`\n\n💻 CONSTANTES OTIMIZADAS:`)
+    console.log('\n\n💻 CONSTANTES OTIMIZADAS:')
     console.log('='.repeat(70))
     console.log(`
 // Adicionar ao constants.js
@@ -394,7 +393,7 @@ async function main() {
     await calibrator.analyzeDataset(dataset)
     
     // Gerar relatório
-    const report = calibrator.generateReport()
+    calibrator.generateReport()
     
     // Salvar
     calibrator.saveReport(path.join(datasetPath, 'calibration_report.json'))

@@ -1,0 +1,38 @@
+{
+  "descricao": "Gabarito manual dos prints de teste do repositório, conferido olhando cada imagem. referenciaArquivo fixa a data de referência usada na estimativa por dia da semana, para a avaliação ser determinística entre clones (o mtime muda a cada clone).",
+  "referenciaArquivo": "2026-12-17",
+  "imagens": [
+    {
+      "arquivo": "tests/images/rotation/00-R180Exif.jpeg",
+      "remetente": "Claro",
+      "data": "19/01",
+      "dataEstimada": false,
+      "mensagens": 2,
+      "horarios": ["09:07", "13:27"]
+    },
+    {
+      "arquivo": "tests/images/rotation/01-R90NoExif.jpg",
+      "remetente": "522",
+      "data": "2026-12-14",
+      "dataEstimada": true,
+      "mensagens": 1,
+      "horarios": ["16:34"]
+    },
+    {
+      "arquivo": "tests/images/rotation/02-R270NoExif.jpg",
+      "remetente": "522",
+      "data": "2026-12-14",
+      "dataEstimada": true,
+      "mensagens": 1,
+      "horarios": ["16:34"]
+    },
+    {
+      "arquivo": "tests/images/rotation/03.jpg",
+      "remetente": "522",
+      "data": "2026-12-14",
+      "dataEstimada": true,
+      "mensagens": 1,
+      "horarios": ["16:34"]
+    }
+  ]
+}

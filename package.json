@@ -1,6 +1,6 @@
 {
   "name": "sms-extraction",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Extrai remetente, data e mensagens de screenshots de SMS com preprocessamento de imagem e OCR (Tesseract).",
   "main": "main.js",
   "type": "module",
@@ -10,11 +10,12 @@
   "scripts": {
     "start": "node main.js",
     "extract": "node main.js",
-    "test": "node --test tests/processor/smsParser.test.js tests/processor/fileDate.test.js tests/cli/main.test.js",
+    "test": "node --test tests/processor/smsParser.test.js tests/processor/fileDate.test.js tests/processor/validation.test.js tests/processor/outputName.test.js tests/cli/main.test.js",
     "test:preprocessing": "node tests/preprocessing/preprocessingSmokeTest.js",
     "test:ocr": "node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar",
-    "lint": "eslint src main.js tests",
-    "lint:fix": "eslint src main.js tests --fix"
+    "lint": "eslint src main.js tests scripts",
+    "lint:fix": "eslint src main.js tests --fix",
+    "avaliar": "node scripts/avaliar.js"
   },
   "repository": {
     "type": "git",

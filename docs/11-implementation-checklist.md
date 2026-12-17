@@ -1,5 +1,32 @@
 # 11 - Implementation Checklist (Checklist de Implementação)
 
+> **Nota de roadmap (2026-12-17):** este documento é do planejamento
+> original do projeto (2025) e descreve também ideias **não implementadas**
+> (machine learning, API REST, microserviços Python, multi-OCR etc.).
+> O que está entregue no MVP é o que o [README](../README.md) e o código
+> mostram; o restante é roadmap, não funcionalidade atual.
+
+## ✅ Status real do MVP (2026-12-17)
+
+Entregue e funcionando (o checklist detalhado abaixo é o plano
+original de 2025 e não foi marcado item a item):
+
+- [x] Setup do projeto Node ESM, lint e testes automatizados
+- [x] Preprocessamento de imagem (qualidade, rotação EXIF/OCR, melhoria)
+- [x] OCR com Tesseract em português
+- [x] Parser de SMS: remetente (incl. shortcode), data (incl. estimada
+      pelo dia da semana + data do arquivo) e mensagens
+- [x] CLI de arquivo único e modo lote com saída JSON padronizada
+- [x] Validação leve com status `review` por confiança/problemas
+- [x] SQLite com CRUD das extrações
+- [x] Dataset de avaliação com métricas medidas (`npm run avaliar`)
+- [x] CI no GitHub Actions (test + lint)
+
+Não entregue (roadmap): machine learning, API REST, microserviços
+Python, multi-OCR, dashboard, Redis, Docker/deploy em servidor.
+
+---
+
 > **Navegação:** [← Troubleshooting](10-troubleshooting.md) | [Overview →](01-overview.md)
 
 ---

@@ -1,12 +1,14 @@
 # SMS Extraction
 
+[![CI](https://github.com/Reinaldo-rs/sms-extraction/actions/workflows/ci.yml/badge.svg)](https://github.com/Reinaldo-rs/sms-extraction/actions/workflows/ci.yml)
+
 Extrai **remetente, data e mensagens** de um print (screenshot) de SMS,
 usando preprocessamento de imagem + OCR em português (Tesseract) + um
 parser de texto com heurísticas documentadas. O resultado sai em JSON e
 fica salvo num banco SQLite local.
 
-É um MVP de linha de comando: um print por vez, sem API, sem interface
-web e sem machine learning.
+É um MVP de linha de comando: um print por vez ou uma pasta inteira em
+lote, sem API, sem interface web e sem machine learning.
 
 ## Como rodar
 
@@ -22,6 +24,10 @@ node main.js tests/images/rotation/00-R180Exif.jpeg
 
 # ou com o seu print:
 npm run extract -- ./meu-print.png
+
+# lote: todos os prints .jpg/.jpeg/.png de uma pasta, com um JSON por
+# print gravado em ./saida com nome padronizado:
+node main.js ./meus-prints --saida ./saida
 ```
 
 Formatos aceitos: `.png`, `.jpg`, `.jpeg`, `.webp` (até 10MB).
@@ -30,9 +36,22 @@ então nada é baixado na primeira execução.
 
 Opções:
 
+- `--saida <pasta>` — grava um JSON por print nessa pasta, com nome
+  padronizado `YYYY-MM-DD_Remetente_Nmsgs.json` (ex.:
+  `2026-12-14_522_1msg.json`). Data sem ano, data ausente ou remetente
+  ausente geram nome honesto, sem inventar: `sem-ano-19-01_Claro_2msgs.json`,
+  `sem-data_522_1msg.json`, `2026-12-14_sem-remetente_1msg.json`. Nome
+  repetido no lote ganha sufixo (`-2`, `-3`).
 - `--sem-salvar` — não grava o resultado no banco
 - `--verbose` — mostra logs de progresso no stderr (o stdout continua JSON puro)
 - `--help` — mostra o uso
+
+**Modo lote:** passando uma pasta em vez de um arquivo, todos os prints
+`.jpg`/`.jpeg`/`.png` dela são processados (sem recursão), sem parar no
+primeiro erro. O stdout traz um resumo JSON com total, sucessos, falhas
+e o resultado de cada arquivo (remetente, data, nº de mensagens, status
+e caminho do JSON gravado, quando `--saida` é usado). Se algum print
+falhar, o resumo sai mesmo assim e o código de saída é 1.
 
 Sem argumento, o comando mostra o uso e sai com código 2. Arquivo
 inexistente ou formato inválido gera erro claro e código 1.
@@ -65,6 +84,8 @@ Saída real de `node main.js tests/images/rotation/00-R180Exif.jpeg --sem-salvar
     "mensagens": 1,
     "ocr": 0.8
   },
+  "status": "processed",
+  "validacao": { "limiarConfianca": 0.6, "problemas": [] },
   "avisos": [],
   "ocr": { "texto": "= oe“ /4dhos\n€& Claro ...", "palavras": 41 },
   "preprocessamento": {
@@ -95,6 +116,38 @@ semana na data do arquivo ou antes dela. O resultado marca
 explica a regra e a data de referência usada. `Hoje`/`ontem` seguem a
 mesma lógica. Sem data de referência, a data continua `null`.
 
+**Validação e status `review`:** depois do parser, uma validação leve
+confere a extração: remetente ausente, nenhuma mensagem, data futura em
+relação à data do arquivo, horários fora de ordem, mensagens duplicadas
+adjacentes, corpo truncado (reticências ou curto demais) e corpo com
+muitos caracteres inválidos. Cada problema entra estruturado em
+`validacao.problemas` (`codigo`, `severidade`, `mensagem`) e também nos
+`avisos`. Se houver problema relevante **ou** a confiança geral ficar
+abaixo do limiar de **0,6**, o status salvo no SQLite é `review`
+(precisa de revisão humana); senão, `processed`. É o sistema sabendo
+quando não confiar no próprio resultado — por exemplo, o print
+`03.jpg` dos testes sai com remetente `null`, confiança 0,48 e status
+`review`.
+
+## Avaliação com métricas medidas
+
+`npm run avaliar` roda o pipeline nos prints de teste do repositório e
+confere remetente, data e mensagens (quantidade e horários) contra um
+gabarito manual (`tests/datasets/avaliacao/groundTruth.json`). Resultado
+medido em 2026-12-17:
+
+| Campo | Acerto |
+| :--- | :--- |
+| Remetente | 3/4 |
+| Data | 4/4 |
+| Mensagens | 4/4 |
+
+A única falha é o remetente do `03.jpg`: nessa rotação o OCR truncou o
+cabeçalho para "52" e o parser prefere devolver `null` (status `review`)
+a inventar o 522. Dataset pequeno — são os 4 prints de teste do repo,
+com a data de referência fixada no gabarito para o resultado ser
+determinístico. É número medido, não promessa de acurácia geral.
+
 ## Como funciona
 
 ```
@@ -108,6 +161,9 @@ print ──► preprocessamento ──► OCR (Tesseract, por) ──► parser
 | Preprocessamento | `src/preprocessing/` | Analisa qualidade (`qualityAnalyzer` + `qualityPolicy`), detecta rotação (EXIF e OCR em múltiplos ângulos) e melhora a imagem com Sharp |
 | OCR | `src/ocr/tesseractOCR.js` | Tesseract.js com cache, timeout e filtragem de palavras |
 | Parser | `src/processor/smsParser.js` | Extrai remetente/data/mensagens do texto com heurísticas documentadas no próprio arquivo (validação do remetente, data estimada pelo dia da semana, limpeza de interface) |
+| Validação | `src/processor/validation.js` | Regras leves pós-extração e status `processed`/`review` por confiança (limiar 0,6) |
+| Pipeline | `src/processor/extractImage.js` | Liga preprocessamento + OCR + parser + validação + banco; usado pelo arquivo único, pelo lote e pela avaliação |
+| Nome de saída | `src/processor/outputName.js` | Nome padronizado do JSON (`YYYY-MM-DD_Remetente_Nmsgs.json`), honesto quando falta data/remetente |
 | Data do arquivo | `src/processor/fileDate.js` | Data de referência do print (EXIF ou modificação do arquivo) para estimar a data pelo dia da semana |
 | Banco | `src/storage/database.js` | SQLite (`data/extractions.db`) com CRUD das extrações |
 | CLI | `main.js` | Liga tudo: valida a imagem, roda o pipeline, imprime JSON |
@@ -116,13 +172,14 @@ Estrutura real do repositório:
 
 ```
 sms-extraction/
-├── main.js                  # CLI de ponta a ponta
+├── main.js                  # CLI: arquivo único e lote
+├── scripts/avaliar.js       # avaliação contra o gabarito (npm run avaliar)
 ├── config.js                # configuração (variáveis de ambiente)
 ├── por.traineddata          # modelo OCR português do Tesseract
 ├── src/
 │   ├── preprocessing/       # qualidade, rotação, melhoria de imagem
 │   ├── ocr/                 # engine Tesseract
-│   ├── processor/           # parser de SMS
+│   ├── processor/           # parser, validação, pipeline, nome de saída
 │   ├── storage/             # SQLite
 │   └── utils/               # logger
 ├── tests/
@@ -138,8 +195,9 @@ sms-extraction/
 ## Testes
 
 ```bash
-npm test                    # parser + data do arquivo + CLI (26 testes)
+npm test                    # parser + validação + lote + CLI (40 testes)
 npm run lint                # ESLint
+npm run avaliar             # métricas contra o gabarito manual
 npm run test:preprocessing  # smoke test visual de preprocessamento + OCR
 npm run test:ocr            # roda o CLI na imagem de exemplo
 ```
@@ -154,7 +212,10 @@ npm run test:ocr            # roda o CLI na imagem de exemplo
   mensagens (remetente no topo, separadores de data/hora entre
   mensagens). Layouts muito diferentes podem juntar mensagens ou perder
   o remetente — nesses casos ele prefere devolver `null` a chutar.
-- **Uma imagem por execução.** Não há processamento em lote nem API.
+- **Lote sem recursão e sem paralelismo:** a pasta é processada print a
+  print, na ordem do nome; subpastas não são varridas. Não há API.
+- **Validação é leve:** ela aponta suspeita (status `review`), mas não
+  corrige nada sozinha; a revisão continua sendo humana.
 - A confiança retornada é uma estimativa das heurísticas, não uma
   probabilidade calibrada.
 
